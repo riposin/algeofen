@@ -252,19 +252,22 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
 
     final lat = data['lat'] as double?;
     final lng = data['lng'] as double?;
-    final dist = data['distancia'] as double?;
+    //final dist = data['distancia'] as double?;
     final llegada = data['llegada'] as bool? ?? false;
 
     if (!mounted) return;
 
-    setState(() {
+   /* setState(() {
       if (lat != null && lng != null) {
         _miUbicacion = LatLng(lat, lng);
       }
       if (dist != null) {
         _distanciaActual = dist;
       }
-    });
+    });*/
+    if (lat != null && lng != null) {
+      _actualizarUbicacionMapa(LatLng(lat, lng));
+    }
 
     if (llegada && !_alarmaSonando) {
       _alarmaSonando = true;
