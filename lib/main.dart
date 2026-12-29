@@ -109,9 +109,15 @@ class MapaAlarmaScreen extends StatefulWidget {
   State<MapaAlarmaScreen> createState() => _MapaAlarmaScreenState();
 }
 
-class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
+class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
+    with WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final AudioPlayer _audioPlayer = AudioPlayer();
+  bool _seguirCamara = false;
+  bool _moviendoPorCodigo = false;
+
+  StreamSubscription<Position>? _ubicacionSub;
+  bool _camaraCentradaInicialmente = false;
 
   LatLng? _miUbicacion;
   LatLng? _puntoDestino;
@@ -123,28 +129,46 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _inicializarPermisosYServicio();
     FlutterForegroundTask.addTaskDataCallback(_onDatosDesdeServicio);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_alarmaActiva) return; // El ForegroundService maneja el seguimiento activo
+
+    if (state == AppLifecycleState.resumed) {
+      _iniciarStreamUbicacionForeground();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _detenerStreamUbicacionForeground();
+    }
   }
 
   Future<void> _inicializarPermisosYServicio() async {
     await FlutterForegroundTask.requestNotificationPermission();
 
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) return;
+
     LocationPermission permiso = await Geolocator.checkPermission();
     if (permiso == LocationPermission.denied) {
       permiso = await Geolocator.requestPermission();
     }
-    if (permiso == LocationPermission.deniedForever) return;
+    if (permiso == LocationPermission.denied ||
+        permiso == LocationPermission.deniedForever) {
+      return;
+    }
 
-    Position pos = await Geolocator.getCurrentPosition(
+    // Lectura rápida inicial (fallback a última conocida si tarda)
+    Position? pos = await Geolocator.getLastKnownPosition();
+    pos ??= await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
     );
     if (!mounted) return;
 
-    setState(() {
-      _miUbicacion = LatLng(pos.latitude, pos.longitude);
-    });
-    _mapController.move(_miUbicacion!, 15.0);
+    _actualizarUbicacionMapa(LatLng(pos.latitude, pos.longitude), centrar: true);
 
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
@@ -165,6 +189,62 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
         allowWifiLock: true,
       ),
     );
+
+    if (!_alarmaActiva) {
+      await _iniciarStreamUbicacionForeground();
+    }
+  }
+
+  Future<void> _iniciarStreamUbicacionForeground() async {
+    if (_ubicacionSub != null || _alarmaActiva) return;
+
+    final permiso = await Geolocator.checkPermission();
+    if (permiso == LocationPermission.denied ||
+        permiso == LocationPermission.deniedForever) {
+      return;
+    }
+
+    const settings = LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 5,
+    );
+
+    _ubicacionSub = Geolocator.getPositionStream(locationSettings: settings)
+        .listen(
+      (Position pos) {
+        if (!mounted || _alarmaActiva) return;
+        _actualizarUbicacionMapa(LatLng(pos.latitude, pos.longitude));
+      },
+      onError: (_) {
+        // Evita caídas no controladas si el usuario apaga el GPS en caliente
+      },
+    );
+  }
+
+  Future<void> _detenerStreamUbicacionForeground() async {
+    await _ubicacionSub?.cancel();
+    _ubicacionSub = null;
+  }
+
+  void _actualizarUbicacionMapa(LatLng nuevaPos, {bool centrar = false}) {
+    setState(() {
+      _miUbicacion = nuevaPos;
+    });
+
+    final debeMover = centrar || !_camaraCentradaInicialmente || _seguirCamara;
+    if (!debeMover) return;
+
+    _camaraCentradaInicialmente = true;
+    final zoomObjetivo = _camaraCentradaInicialmente ? _mapController.camera.zoom : 15.0;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _miUbicacion == null) return;
+      _moviendoPorCodigo = true;
+      _mapController.move(_miUbicacion!, zoomObjetivo);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _moviendoPorCodigo = false;
+      });
+    });
   }
 
   void _onDatosDesdeServicio(Object data) {
@@ -232,6 +312,8 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
       return;
     }
 
+    await _detenerStreamUbicacionForeground();
+
     final resultado = await FlutterForegroundTask.startService(
       serviceId: 1001,
       notificationTitle: 'Alarma GPS activa',
@@ -257,6 +339,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
 
   Future<void> _detenerSeguimiento() async {
     await FlutterForegroundTask.stopService();
+    await _iniciarStreamUbicacionForeground();
     await _audioPlayer.stop();
     if (!mounted) return;
 
@@ -285,9 +368,30 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
     );
   }
 
+  void _centrarEnMiUbicacion({bool activarSeguimiento = true}) {
+    final destino = _miUbicacion;
+    if (destino == null) return;
+
+    final zoomActual = _mapController.camera.zoom;
+    _moviendoPorCodigo = true;
+    _mapController.move(destino, zoomActual);
+
+    setState(() {
+      if (activarSeguimiento) {
+        _seguirCamara = true;
+      }
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _moviendoPorCodigo = false;
+    });
+  }
+
   @override
   void dispose() {
     FlutterForegroundTask.removeTaskDataCallback(_onDatosDesdeServicio);
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_detenerStreamUbicacionForeground());
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -297,7 +401,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
     return WithForegroundTask(
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Alarma GPS'),
+          title: const Text('Algeofen - Alarma GPS'),
           backgroundColor: _alarmaActiva ? Colors.green[700] : Colors.blue[800],
           foregroundColor: Colors.white,
         ),
@@ -308,6 +412,13 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
               options: MapOptions(
                 initialCenter: _miUbicacion ?? const LatLng(21.0953, -89.2833),
                 initialZoom: 14.0,
+                onPositionChanged: (camera, hasGesture) {
+                  if (hasGesture && !_moviendoPorCodigo && _seguirCamara) {
+                    setState(() {
+                      _seguirCamara = false;
+                    });
+                  }
+                },
                 onTap: (tapPosition, point) {
                   if (!_alarmaActiva) {
                     setState(() {
@@ -354,6 +465,20 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
                 ),
               ],
             ),
+            // Botón flotante de recentrado (dentro del Stack, encima del Card)
+            if (_miUbicacion != null)
+              Positioned(
+                bottom: 235, // _alarmaActiva ? 235 : 235, // ajusta según alto real de tu Card
+                right: 16,
+                child: FloatingActionButton.small(
+                  heroTag: 'recentrar_mapa',
+                  backgroundColor: _seguirCamara ? Colors.blue[800] : Colors.white,
+                  foregroundColor: _seguirCamara ? Colors.white : Colors.blue[800],
+                  onPressed: () => _centrarEnMiUbicacion(activarSeguimiento: true),
+                  tooltip: 'Centrar en mi ubicación',
+                  child: const Icon(Icons.my_location),
+                ),
+              ),
             Positioned(
               bottom: 20,
               left: 16,
@@ -378,6 +503,19 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen> {
                             ),
                           ),
                         ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Seguir cámara automáticamente'),
+                        value: _seguirCamara,
+                        onChanged: _miUbicacion == null
+                            ? null
+                            : (activo) {
+                                setState(() => _seguirCamara = activo);
+                                if (activo) {
+                                  _centrarEnMiUbicacion(activarSeguimiento: true);
+                                }
+                              },
+                      ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
