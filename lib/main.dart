@@ -412,6 +412,36 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
     );
   }
 
+  /*void _mostrarAyudaCamara() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        duration: Duration(seconds: 3),
+        content: Text(
+          'Centrar: 1 toque · Seguir cámara: mantén pulsado o usa el interruptor.',
+        ),
+      ),
+    );
+  }*/
+
+  void _mostrarAyudaCamara() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Controles del mapa'),
+        content: const Text(
+          '• 1 toque en centrar: mueve el mapa a tu ubicación actual.\n'
+          '• Mantener pulsado centrar: activa o desactiva el seguimiento automático de cámara.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void dispose() {
     FlutterForegroundTask.removeTaskDataCallback(_onDatosDesdeServicio);
@@ -496,6 +526,28 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
                 bottom: _alarmaActiva ? 285 : 255,
                 right: 16,
                 child: Material(
+                  color: Colors.white,
+                  elevation: 6,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _mostrarAyudaCamara,
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.help_outline,
+                        size: 20,
+                        color: Colors.blue[800],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: _alarmaActiva ? 235 : 205,
+                right: 16,
+                child: Material(
                   color: _seguirCamara ? Colors.blue[800] : Colors.white,
                   elevation: 6,
                   shape: const CircleBorder(),
@@ -539,7 +591,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
                             ),
                           ),
                         ),
-                      SwitchListTile.adaptive(
+                      /*SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Seguir cámara automáticamente'),
                         value: _seguirCamara,
@@ -551,7 +603,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
                                   _centrarEnMiUbicacion(activarSeguimiento: true);
                                 }
                               },
-                      ),
+                      ),*/
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
