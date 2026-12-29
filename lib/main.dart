@@ -4,6 +4,8 @@ import 'dart:async';
 // import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -371,7 +373,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
     );
   }
 
-  void _centrarEnMiUbicacion({bool activarSeguimiento = true}) {
+  void _centrarEnMiUbicacion({bool activarSeguimiento = false}) {
     final destino = _miUbicacion;
     if (destino == null) return;
 
@@ -379,15 +381,35 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
     _moviendoPorCodigo = true;
     _mapController.move(destino, zoomActual);
 
-    setState(() {
-      if (activarSeguimiento) {
-        _seguirCamara = true;
-      }
-    });
+    if (activarSeguimiento && !_seguirCamara) {
+      setState(() => _seguirCamara = true);
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _moviendoPorCodigo = false;
     });
+  }
+
+  void _alternarSeguimientoCamara() {
+    if (_miUbicacion == null) return;
+
+    final nuevoEstado = !_seguirCamara;
+    setState(() => _seguirCamara = nuevoEstado);
+
+    if (nuevoEstado) {
+      _centrarEnMiUbicacion(activarSeguimiento: true);
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 1),
+        content: Text(
+          nuevoEstado
+              ? 'Seguimiento automático de cámara activado'
+              : 'Seguimiento automático desactivado',
+        ),
+      ),
+    );
   }
 
   @override
@@ -471,15 +493,26 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
             // Botón flotante de recentrado (dentro del Stack, encima del Card)
             if (_miUbicacion != null)
               Positioned(
-                bottom: 235, // _alarmaActiva ? 235 : 235, // ajusta según alto real de tu Card
+                bottom: _alarmaActiva ? 285 : 255,
                 right: 16,
-                child: FloatingActionButton.small(
-                  heroTag: 'recentrar_mapa',
-                  backgroundColor: _seguirCamara ? Colors.blue[800] : Colors.white,
-                  foregroundColor: _seguirCamara ? Colors.white : Colors.blue[800],
-                  onPressed: () => _centrarEnMiUbicacion(activarSeguimiento: true),
-                  tooltip: 'Centrar en mi ubicación',
-                  child: const Icon(Icons.my_location),
+                child: Material(
+                  color: _seguirCamara ? Colors.blue[800] : Colors.white,
+                  elevation: 6,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _centrarEnMiUbicacion(activarSeguimiento: false),
+                    onLongPress: _alternarSeguimientoCamara,
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(
+                        _seguirCamara ? Icons.gps_fixed : Icons.my_location,
+                        size: 20,
+                        color: _seguirCamara ? Colors.white : Colors.blue[800],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             Positioned(
