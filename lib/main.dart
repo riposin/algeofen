@@ -1,11 +1,6 @@
-// import 'dart:convert';
 import 'dart:async';
-//import 'dart:ffi';
-// import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/semantics.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -126,7 +121,6 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
   double _radioMetros = 200.0;
   bool _alarmaActiva = false;
   bool _alarmaSonando = false;
-  double? _distanciaActual;
 
   @override
   void initState() {
@@ -259,14 +253,6 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
 
     if (!mounted) return;
 
-   /* setState(() {
-      if (lat != null && lng != null) {
-        _miUbicacion = LatLng(lat, lng);
-      }
-      if (dist != null) {
-        _distanciaActual = dist;
-      }
-    });*/
     if (lat != null && lng != null) {
       _actualizarUbicacionMapa(LatLng(lat, lng));
     }
@@ -412,17 +398,6 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
     );
   }
 
-  /*void _mostrarAyudaCamara() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        duration: Duration(seconds: 3),
-        content: Text(
-          'Centrar: 1 toque · Seguir cámara: mantén pulsado o usa el interruptor.',
-        ),
-      ),
-    );
-  }*/
-
   void _mostrarAyudaCamara() {
     showDialog<void>(
       context: context,
@@ -462,182 +437,145 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
         ),
         body: Stack(
           children: [
-            FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: _miUbicacion ?? const LatLng(21.0953, -89.2833),
-                initialZoom: 14.0,
-                onPositionChanged: (camera, hasGesture) {
-                  if (hasGesture && !_moviendoPorCodigo && _seguirCamara) {
-                    setState(() {
-                      _seguirCamara = false;
-                    });
-                  }
-                },
-                onTap: (tapPosition, point) {
-                  if (!_alarmaActiva) {
-                    setState(() {
-                      _puntoDestino = point;
-                    });
-                  }
-                },
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.ejemplo.alarma_gps',
+            Positioned.fill(
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: _miUbicacion ?? const LatLng(21.0953, -89.2833),
+                  initialZoom: 14.0,
+                  onPositionChanged: (camera, hasGesture) {
+                    if (hasGesture && !_moviendoPorCodigo && _seguirCamara) {
+                      setState(() {
+                        _seguirCamara = false;
+                      });
+                    }
+                  },
+                  onTap: (tapPosition, point) {
+                    if (!_alarmaActiva) {
+                      setState(() {
+                        _puntoDestino = point;
+                      });
+                    }
+                  },
                 ),
-                if (_puntoDestino != null)
-                  CircleLayer(
-                    circles: [
-                      CircleMarker(
-                        point: _puntoDestino!,
-                        radius: _radioMetros,
-                        useRadiusInMeter: true,
-                        color: Colors.red.withValues(alpha: 0.25),
-                        borderColor: Colors.red,
-                        borderStrokeWidth: 2,
-                      ),
+                children: [
+                  TileLayer(
+                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.ejemplo.alarma_gps',
+                  ),
+                  if (_puntoDestino != null)
+                    CircleLayer(
+                      circles: [
+                        CircleMarker(
+                          point: _puntoDestino!,
+                          radius: _radioMetros,
+                          useRadiusInMeter: true,
+                          color: Colors.red.withValues(alpha: 0.25),
+                          borderColor: Colors.red,
+                          borderStrokeWidth: 2,
+                        ),
+                      ],
+                    ),
+                  MarkerLayer(
+                    markers: [
+                      if (_miUbicacion != null)
+                        Marker(
+                          point: _miUbicacion!,
+                          width: 40,
+                          height: 40,
+                          child: const Icon(Icons.my_location, color: Colors.blue, size: 32),
+                        ),
+                      if (_puntoDestino != null)
+                        Marker(
+                          point: _puntoDestino!,
+                          width: 40,
+                          height: 40,
+                          child: const Icon(Icons.location_pin, color: Colors.red, size: 40),
+                        ),
                     ],
                   ),
-                MarkerLayer(
-                  markers: [
-                    if (_miUbicacion != null)
-                      Marker(
-                        point: _miUbicacion!,
-                        width: 40,
-                        height: 40,
-                        child: const Icon(Icons.my_location, color: Colors.blue, size: 32),
-                      ),
-                    if (_puntoDestino != null)
-                      Marker(
-                        point: _puntoDestino!,
-                        width: 40,
-                        height: 40,
-                        child: const Icon(Icons.location_pin, color: Colors.red, size: 40),
-                      ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
-            // Botón flotante de recentrado (dentro del Stack, encima del Card)
-            if (_miUbicacion != null)
-              Positioned(
-                bottom: _alarmaActiva ? 285 : 255,
-                right: 16,
-                child: Material(
-                  color: Colors.white,
-                  elevation: 6,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: _mostrarAyudaCamara,
-                    child: SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: Icon(
-                        Icons.help_outline,
-                        size: 20,
-                        color: Colors.blue[800],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: _alarmaActiva ? 235 : 205,
-                right: 16,
-                child: Material(
-                  color: _seguirCamara ? Colors.blue[800] : Colors.white,
-                  elevation: 6,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _centrarEnMiUbicacion(activarSeguimiento: false),
-                    onLongPress: _alternarSeguimientoCamara,
-                    child: SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Icon(
-                        _seguirCamara ? Icons.gps_fixed : Icons.my_location,
-                        size: 20,
-                        color: _seguirCamara ? Colors.white : Colors.blue[800],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            Positioned(
-              bottom: 20,
-              left: 16,
-              right: 16,
-              child: Card(
-                elevation: 6,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_distanciaActual != null && _alarmaActiva)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8.0),
-                          child: Text(
-                            'Distancia al destino: ${_distanciaActual!.toStringAsFixed(0)} m',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green,
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_miUbicacion != null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _BotonFlotanteMapa(
+                              size: 40,
+                              backgroundColor: Colors.white,
+                              iconColor: Colors.blue[800]!,
+                              icon: Icons.help_outline,
+                              onTap: _mostrarAyudaCamara,
                             ),
-                          ),
-                        ),
-                      /*SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Seguir cámara automáticamente'),
-                        value: _seguirCamara,
-                        onChanged: _miUbicacion == null
-                            ? null
-                            : (activo) {
-                                setState(() => _seguirCamara = activo);
-                                if (activo) {
-                                  _centrarEnMiUbicacion(activarSeguimiento: true);
-                                }
-                              },
-                      ),*/
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Radio de alarma:'),
-                          Text(
-                            '${_radioMetros.toInt()} m',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      Slider(
-                        value: _radioMetros,
-                        min: 50,
-                        max: 1000,
-                        divisions: 19,
-                        onChanged: _alarmaActiva
-                            ? null
-                            : (valor) => setState(() => _radioMetros = valor),
-                      ),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _alarmaActiva ? Colors.red : Colors.blue[800],
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          onPressed: _alternarAlarma,
-                          icon: Icon(_alarmaActiva ? Icons.stop : Icons.alarm_add),
-                          label: Text(_alarmaActiva ? 'Desactivar Alarma' : 'Activar Alarma'),
+                            const SizedBox(height: 10),
+                            _BotonFlotanteMapa(
+                              size: 44,
+                              backgroundColor: _seguirCamara ? Colors.blue[800]! : Colors.white,
+                              iconColor: _seguirCamara ? Colors.white : Colors.blue[800]!,
+                              icon: _seguirCamara ? Icons.gps_fixed : Icons.my_location,
+                              onTap: () => _centrarEnMiUbicacion(activarSeguimiento: false),
+                              onLongPress: _alternarSeguimientoCamara,
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    const SizedBox(height: 12),
+                    Card(
+                      elevation: 6,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16.0),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Radio de alarma:'),
+                                Text(
+                                  '${_radioMetros.toInt()} m',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                            Slider(
+                              value: _radioMetros,
+                              min: 50,
+                              max: 1000,
+                              divisions: 19,
+                              onChanged: _alarmaActiva
+                                  ? null
+                                  : (valor) => setState(() => _radioMetros = valor),
+                            ),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _alarmaActiva ? Colors.red : Colors.blue[800],
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                ),
+                                onPressed: _alternarAlarma,
+                                icon: Icon(_alarmaActiva ? Icons.stop : Icons.alarm_add),
+                                label: Text(_alarmaActiva ? 'Desactivar Alarma' : 'Activar Alarma'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -694,6 +632,44 @@ class PantallaAlarma extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// Al final de main.dart (después de PantallaAlarma) o arriba de MapaAlarmaScreen
+class _BotonFlotanteMapa extends StatelessWidget {
+  final double size;
+  final Color backgroundColor;
+  final Color iconColor;
+  final IconData icon;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  const _BotonFlotanteMapa({
+    required this.size,
+    required this.backgroundColor,
+    required this.iconColor,
+    required this.icon,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: backgroundColor,
+      elevation: 6,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(icon, size: 20, color: iconColor),
         ),
       ),
     );
