@@ -1,4 +1,4 @@
-package com.example.algeofen
+package com.benbeneta.algeofen
 
 import io.flutter.embedding.android.FlutterActivity
 

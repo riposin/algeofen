@@ -574,7 +574,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
                 children: [
                   TileLayer(
                     urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.ejemplo.alarma_gps',
+                    userAgentPackageName: 'com.beneneta.algeofen',
                   ),
                   if (_puntoDestino != null)
                     CircleLayer(
