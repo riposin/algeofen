@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -121,6 +124,8 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
   double _radioMetros = 200.0;
   bool _alarmaActiva = false;
   bool _alarmaSonando = false;
+  ConfigSonidoAlarma _sonidoSeleccionado = ConfigSonidoAlarma.predeterminado;
+  bool _probandoSonido = false;
 
   @override
   void initState() {
@@ -279,18 +284,39 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
   }
 
   Future<void> _iniciarSeguimiento() async {
+    if (_probandoSonido) {
+      await _audioPlayer.stop();
+      _probandoSonido = false;
+    }
+
+    final tipoAudio = _sonidoSeleccionado.tipo == TipoSonidoAlarma.archivoLocal
+        ? 'file'
+        : 'asset';
+
     final datosGuardados = await Future.wait([
       FlutterForegroundTask.saveData(
         key: 'config_alarma_lat',
         value: _puntoDestino!.latitude,
       ),
       FlutterForegroundTask.saveData(
-        key: 'config_alarma_lng',
+        key: 'config_alarma_lng', 
         value: _puntoDestino!.longitude,
       ),
       FlutterForegroundTask.saveData(
         key: 'config_alarma_radio',
         value: _radioMetros,
+      ),
+      FlutterForegroundTask.saveData(
+        key: 'config_alarma_audio_tipo',
+        value: tipoAudio,
+      ),
+      FlutterForegroundTask.saveData(
+        key: 'config_alarma_audio_ruta',
+        value: _sonidoSeleccionado.ruta,
+      ),
+      FlutterForegroundTask.saveData(
+        key: 'config_alarma_audio_etiqueta',
+        value: _sonidoSeleccionado.etiqueta,
       ),
     ]);
 
@@ -332,6 +358,7 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
     await FlutterForegroundTask.stopService();
     await _iniciarStreamUbicacionForeground();
     await _audioPlayer.stop();
+    _probandoSonido = false;
     if (!mounted) return;
 
     setState(() {
@@ -342,7 +369,8 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
 
   Future<void> _dispararAlarma() async {
     await _audioPlayer.setReleaseMode(ReleaseMode.loop);
-    await _audioPlayer.play(AssetSource('alarma.mp3'));
+    //await _audioPlayer.play(AssetSource('alarma.mp3'));
+    await _reproducirConfigSonido(_sonidoSeleccionado);
 
     if (!mounted) return;
 
@@ -413,6 +441,91 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
             child: const Text('Entendido'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _seleccionarArchivoAudio() async {
+    final resultado = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac'],
+    );
+    if (resultado.isEmpty) return;
+
+    final picked = resultado.first;
+    if (picked.path == null) return;
+
+    final dir = await getApplicationDocumentsDirectory();
+    final carpeta = Directory('${dir.path}/sonidos');
+    if (!await carpeta.exists()) {
+      await carpeta.create(recursive: true);
+    }
+
+    final ext = picked.extension?.toLowerCase() ?? 'mp3';
+    final destino = File('${carpeta.path}/alarma_custom.$ext');
+    await File(picked.path!).copy(destino.path);
+
+    if (!mounted) return;
+    setState(() {
+      _sonidoSeleccionado = ConfigSonidoAlarma(
+        tipo: TipoSonidoAlarma.archivoLocal,
+        ruta: destino.path,
+        etiqueta: picked.name,
+      );
+    });
+  }
+
+  Future<void> _alternarVistaPrevia() async {
+    if (_probandoSonido) {
+      await _audioPlayer.stop();
+      if (mounted) setState(() => _probandoSonido = false);
+      return;
+    }
+    await _audioPlayer.setReleaseMode(ReleaseMode.loop);
+    await _reproducirConfigSonido(_sonidoSeleccionado);
+    if (mounted) setState(() => _probandoSonido = true);
+  }
+
+  Future<void> _reproducirConfigSonido(ConfigSonidoAlarma config) async {
+    try {
+      if (config.tipo == TipoSonidoAlarma.archivoLocal) {
+        final archivo = File(config.ruta);
+        if (await archivo.exists()) {
+          await _audioPlayer.play(DeviceFileSource(archivo.path));
+          return;
+        }
+      }
+      await _audioPlayer.play(AssetSource('alarma.mp3'));
+    } catch (_) {
+      await _audioPlayer.play(AssetSource('alarma.mp3'));
+    }
+  }
+
+  void _mostrarOpcionesSonido() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.graphic_eq),
+              title: const Text('Predeterminada (assets/alarma.mp3)'),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _sonidoSeleccionado = ConfigSonidoAlarma.predeterminado);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: const Text('Elegir archivo de audio'),
+              onTap: () async {
+                Navigator.pop(context);
+                await _seleccionarArchivoAudio();
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -558,6 +671,27 @@ class _MapaAlarmaScreenState extends State<MapaAlarmaScreen>
                                   ? null
                                   : (valor) => setState(() => _radioMetros = valor),
                             ),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              enabled: !_alarmaActiva,
+                              leading: const Icon(Icons.music_note),
+                              title: const Text('Sonido de alarma'),
+                              subtitle: Text(_sonidoSeleccionado.etiqueta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: Icon(_probandoSonido ? Icons.stop_circle : Icons.play_circle),
+                                    onPressed: _alternarVistaPrevia,
+                                  ),
+                                  TextButton(
+                                    onPressed: _alarmaActiva ? null : _mostrarOpcionesSonido,
+                                    child: const Text('Cambiar'),
+                                  ),
+                                ],
+                              ),
+                              onTap: _alarmaActiva ? null : _mostrarOpcionesSonido,
+                            ),
                             SizedBox(
                               width: double.infinity,
                               child: ElevatedButton.icon(
@@ -674,4 +808,24 @@ class _BotonFlotanteMapa extends StatelessWidget {
       ),
     );
   }
+}
+
+enum TipoSonidoAlarma { asset, archivoLocal }
+
+class ConfigSonidoAlarma {
+  final TipoSonidoAlarma tipo;
+  final String ruta;
+  final String etiqueta;
+
+  const ConfigSonidoAlarma({
+    required this.tipo,
+    required this.ruta,
+    required this.etiqueta,
+  });
+
+  static const predeterminado = ConfigSonidoAlarma(
+    tipo: TipoSonidoAlarma.asset,
+    ruta: 'alarma.mp3',
+    etiqueta: 'Predeterminada (alarma.mp3)',
+  );
 }
